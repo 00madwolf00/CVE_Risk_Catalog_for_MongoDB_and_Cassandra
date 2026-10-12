@@ -1,7 +1,13 @@
 import unittest
 
 from cve_risk_catalog.models import CvssAssessment, Dbms, NormalizedCve, Severity
-from cve_risk_catalog.ranking import build_version_risks, least_vulnerable, most_vulnerable, rank_versions
+from cve_risk_catalog.ranking import (
+    build_comparison_report,
+    build_version_risks,
+    least_vulnerable,
+    most_vulnerable,
+    rank_versions,
+)
 
 
 def cve(cve_id: str, dbms: Dbms, version: str, score: float) -> NormalizedCve:
@@ -12,6 +18,21 @@ def cve(cve_id: str, dbms: Dbms, version: str, score: float) -> NormalizedCve:
         version=version,
         description="fixture",
         canonical_cvss=CvssAssessment("3.1", score, severity, None, "nvd@nist.gov", "Primary"),
+        cpe_matches=(),
+        nvd_url=f"https://nvd.nist.gov/vuln/detail/{cve_id}",
+        published_at=None,
+        last_modified_at=None,
+        raw_record_hash="fixture",
+    )
+
+
+def unscored_cve(cve_id: str, dbms: Dbms, version: str) -> NormalizedCve:
+    return NormalizedCve(
+        cve_id=cve_id,
+        dbms=dbms,
+        version=version,
+        description="fixture without an NVD CVSS metric",
+        canonical_cvss=None,
         cpe_matches=(),
         nvd_url=f"https://nvd.nist.gov/vuln/detail/{cve_id}",
         published_at=None,
@@ -51,3 +72,26 @@ class CriticalFirstRankingTests(unittest.TestCase):
             most_vulnerable(())
         with self.assertRaises(ValueError):
             least_vulnerable(())
+
+    def test_report_excludes_unscored_and_missing_versions_with_an_explanation(self):
+        report = build_comparison_report(
+            [
+                cve("CVE-2024-00007", Dbms.MONGODB, "7.0.0", 9.4),
+                unscored_cve("CVE-2024-00008", Dbms.CASSANDRA, "4.1.0"),
+            ]
+        )
+        cassandra = next(item for item in report.coverage if (item.dbms, item.version) == (Dbms.CASSANDRA, "4.1.0"))
+        absent_mongodb = next(item for item in report.coverage if (item.dbms, item.version) == (Dbms.MONGODB, "4.4.0"))
+        self.assertEqual(len(report.coverage), 8)
+        self.assertEqual(report.ranked_versions[0].version, "7.0.0")
+        self.assertEqual(report.least_vulnerable.version, "7.0.0")
+        self.assertFalse(cassandra.has_sufficient_evidence)
+        self.assertIn("none has a canonical CVSS", cassandra.evidence_explanation)
+        self.assertIn("no CPE-confirmed CVE records", absent_mongodb.evidence_explanation)
+        self.assertEqual(len(report.insufficient_evidence), 7)
+
+    def test_report_returns_no_winner_when_every_version_lacks_scored_evidence(self):
+        report = build_comparison_report([unscored_cve("CVE-2024-00009", Dbms.MONGODB, "7.0.0")])
+        self.assertEqual(report.ranked_versions, ())
+        self.assertIsNone(report.most_vulnerable)
+        self.assertIsNone(report.least_vulnerable)

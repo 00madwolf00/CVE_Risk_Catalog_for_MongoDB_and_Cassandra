@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from .config import SUPPORTED_VERSIONS
 from .models import Dbms, NormalizedCve, Severity
 
 
@@ -44,6 +45,65 @@ class VersionRisk:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class VersionCoverage:
+    """Evidence collected for one required SRS comparison version."""
+
+    dbms: Dbms
+    version: str
+    cve_count: int
+    scored_cve_count: int
+
+    @property
+    def unscored_cve_count(self) -> int:
+        return self.cve_count - self.scored_cve_count
+
+    @property
+    def has_sufficient_evidence(self) -> bool:
+        """A version needs at least one canonical CVSS to participate in ranking."""
+        return self.scored_cve_count > 0
+
+    @property
+    def evidence_explanation(self) -> str:
+        label = f"{self.dbms.value} {self.version}"
+        if self.has_sufficient_evidence:
+            if self.unscored_cve_count:
+                return (
+                    f"{label}: {self.scored_cve_count} scored CVE(s) and "
+                    f"{self.unscored_cve_count} CVE(s) without a canonical CVSS; eligible for ranking."
+                )
+            return f"{label}: {self.scored_cve_count} scored CPE-confirmed CVE(s); eligible for ranking."
+        if self.cve_count:
+            return (
+                f"{label}: {self.cve_count} CPE-confirmed CVE(s), but none has a canonical CVSS; "
+                "insufficient evidence and excluded from ranking."
+            )
+        return (
+            f"{label}: no CPE-confirmed CVE records were collected; "
+            "insufficient evidence and excluded from ranking."
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class VersionComparisonReport:
+    """An auditable comparison that separates rankings from evidence gaps."""
+
+    coverage: tuple[VersionCoverage, ...]
+    ranked_versions: tuple[VersionRisk, ...]
+
+    @property
+    def most_vulnerable(self) -> VersionRisk | None:
+        return self.ranked_versions[0] if self.ranked_versions else None
+
+    @property
+    def least_vulnerable(self) -> VersionRisk | None:
+        return self.ranked_versions[-1] if self.ranked_versions else None
+
+    @property
+    def insufficient_evidence(self) -> tuple[VersionCoverage, ...]:
+        return tuple(item for item in self.coverage if not item.has_sufficient_evidence)
+
+
 def build_version_risks(cves: Iterable[NormalizedCve]) -> tuple[VersionRisk, ...]:
     """Aggregate scored CVEs by exact DBMS/version.
 
@@ -58,6 +118,38 @@ def build_version_risks(cves: Iterable[NormalizedCve]) -> tuple[VersionRisk, ...
 
     risks = [_build_version_risk(dbms, version, records) for (dbms, version), records in grouped.items()]
     return tuple(sorted(risks, key=lambda risk: (risk.dbms.value, risk.version)))
+
+
+def summarize_coverage(cves: Iterable[NormalizedCve]) -> tuple[VersionCoverage, ...]:
+    """Report collection/score coverage for all eight SRS target versions."""
+    counts: dict[tuple[Dbms, str], list[int]] = {
+        (dbms, version): [0, 0]
+        for dbms, versions in SUPPORTED_VERSIONS.items()
+        for version in versions
+    }
+    for cve in cves:
+        key = (cve.dbms, cve.version)
+        if key not in counts:
+            continue
+        counts[key][0] += 1
+        if cve.canonical_cvss is not None:
+            counts[key][1] += 1
+    return tuple(
+        VersionCoverage(dbms, version, total, scored)
+        for (dbms, version), (total, scored) in sorted(
+            counts.items(), key=lambda item: (item[0][0].value, _version_sort_key(item[0][1]))
+        )
+    )
+
+
+def build_comparison_report(cves: Iterable[NormalizedCve]) -> VersionComparisonReport:
+    """Build a ranking only from versions with enough CVSS evidence to support it."""
+    records = tuple(cves)
+    coverage = summarize_coverage(records)
+    eligible_keys = {(item.dbms, item.version) for item in coverage if item.has_sufficient_evidence}
+    risks = build_version_risks(records)
+    ranked = rank_versions(risk for risk in risks if (risk.dbms, risk.version) in eligible_keys)
+    return VersionComparisonReport(coverage=coverage, ranked_versions=ranked)
 
 
 def rank_versions(risks: Iterable[VersionRisk]) -> tuple[VersionRisk, ...]:
