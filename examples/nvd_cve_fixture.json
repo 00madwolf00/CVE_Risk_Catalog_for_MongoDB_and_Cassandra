@@ -1,0 +1,28 @@
+{
+  "format": "NVD-CVE-2.0 fixture",
+  "vulnerabilities": [
+    {
+      "cve": {
+        "id": "CVE-2024-00001",
+        "published": "2024-01-10T00:00:00.000",
+        "lastModified": "2024-01-11T00:00:00.000",
+        "descriptions": [{"lang": "en", "value": "Fixture vulnerability affecting MongoDB 7.0.0."}],
+        "metrics": {
+          "cvssMetricV31": [{"source": "nvd@nist.gov", "type": "Primary", "cvssData": {"baseScore": 9.8, "baseSeverity": "CRITICAL", "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}],
+          "cvssMetricV2": [{"source": "nvd@nist.gov", "type": "Primary", "cvssData": {"baseScore": 10.0, "vectorString": "AV:N/AC:L/Au:N/C:C/I:C/A:C"}}]
+        },
+        "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"}]}]}]
+      }
+    },
+    {
+      "cve": {
+        "id": "CVE-2024-00002",
+        "published": "2024-02-10T00:00:00.000",
+        "lastModified": "2024-02-11T00:00:00.000",
+        "descriptions": [{"lang": "en", "value": "Fixture vulnerability affecting Cassandra 4.0.0 through 4.1.0."}],
+        "metrics": {"cvssMetricV40": [{"source": "nvd@nist.gov", "type": "Primary", "cvssData": {"baseScore": 8.7, "baseSeverity": "HIGH", "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}}]},
+        "configurations": [{"nodes": [{"operator": "OR", "cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:apache:cassandra:*:*:*:*:*:*:*:*", "versionStartIncluding": "4.0.0", "versionEndIncluding": "4.1.0"}]}]}]
+      }
+    }
+  ]
+}
