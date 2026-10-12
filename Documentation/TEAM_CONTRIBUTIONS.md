@@ -6,6 +6,8 @@ the canonical CVE/CVSS records and Appendix B version list.
 
 ## Member 1 - CVSS and applicability analysis
 
+**Status: all four Member 1 commits below are completed in this repository.**
+
 1. `feat: normalize canonical CVSS and CPE version matches` — `normalizer.py`, fixtures, tests. **Completed in this repository.**
 2. `feat: rank versions with Critical-first ordering` — `ranking.py`, tests.
 3. `feat: explain version coverage and insufficient evidence` — `ranking.py`, report tests.

@@ -152,7 +152,7 @@ def extract_cpe_matches(configurations: Iterable[object]) -> tuple[CpeMatch, ...
             if isinstance(raw, dict) and isinstance(raw.get("criteria"), str):
                 matches.append(
                     CpeMatch(
-                        criteria=raw["criteria"], vulnerable=bool(raw.get("vulnerable")),
+                        criteria=raw["criteria"], vulnerable=raw.get("vulnerable") is True,
                         version_start_including=raw.get("versionStartIncluding"),
                         version_start_excluding=raw.get("versionStartExcluding"),
                         version_end_including=raw.get("versionEndIncluding"),

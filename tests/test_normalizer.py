@@ -13,6 +13,7 @@ from cve_risk_catalog.normalizer import (
 
 
 FIXTURE = Path(__file__).parents[1] / "examples" / "nvd_cve_fixture.json"
+EDGE_FIXTURE = Path(__file__).parents[1] / "examples" / "cpe_edge_cases.json"
 
 
 class NvdNormalizerTests(unittest.TestCase):
@@ -44,3 +45,25 @@ class NvdNormalizerTests(unittest.TestCase):
             normalize_cve_id("not-a-cve")
         with self.assertRaises(ValueError):
             severity_from_cvss(10.1)
+
+    def test_cpe_exclusive_range_excludes_its_endpoints(self):
+        raw_match = json.loads(EDGE_FIXTURE.read_text(encoding="utf-8"))["exclusiveRange"]
+        match = CpeMatch(
+            criteria=raw_match["criteria"],
+            vulnerable=raw_match["vulnerable"],
+            version_start_excluding=raw_match["versionStartExcluding"],
+            version_end_excluding=raw_match["versionEndExcluding"],
+        )
+        self.assertFalse(cpe_match_applies(match, dbms=Dbms.MONGODB, version="5.0.0"))
+        self.assertTrue(cpe_match_applies(match, dbms=Dbms.MONGODB, version="5.0.1"))
+        self.assertFalse(cpe_match_applies(match, dbms=Dbms.MONGODB, version="6.0.0"))
+
+    def test_ambiguous_cpe_entries_keep_only_documented_vulnerable_matches(self):
+        record = json.loads(EDGE_FIXTURE.read_text(encoding="utf-8"))["ambiguousCve"]
+        normalized = normalize_nvd_cve(record, dbms=Dbms.MONGODB, version="7.0.0")
+        self.assertEqual(normalized.cve_id, "CVE-2024-00010")
+        # The false lookalike and unsupported product are not evidence. Two
+        # documented vulnerable MongoDB CPEs are retained for auditability.
+        self.assertEqual(len(normalized.cpe_matches), 2)
+        self.assertTrue(all(match.vulnerable for match in normalized.cpe_matches))
+        self.assertTrue(all("mongodb:mongodb" in match.criteria for match in normalized.cpe_matches))

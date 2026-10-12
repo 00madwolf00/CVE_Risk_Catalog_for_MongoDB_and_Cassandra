@@ -1,0 +1,61 @@
+{
+  "exclusiveRange": {
+    "criteria": "cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*",
+    "vulnerable": true,
+    "versionStartExcluding": "5.0.0",
+    "versionEndExcluding": "6.0.0"
+  },
+  "ambiguousCve": {
+    "id": "CVE-2024-00010",
+    "published": "2024-01-01T00:00:00.000",
+    "lastModified": "2024-01-02T00:00:00.000",
+    "descriptions": [
+      {
+        "lang": "en",
+        "value": "Fixture containing overlapping vulnerable and non-vulnerable CPE entries."
+      }
+    ],
+    "metrics": {
+      "cvssMetricV31": [
+        {
+          "source": "nvd@nist.gov",
+          "type": "Primary",
+          "cvssData": {
+            "version": "3.1",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "baseScore": 9.8
+          }
+        }
+      ]
+    },
+    "configurations": [
+      {
+        "nodes": [
+          {
+            "operator": "OR",
+            "cpeMatch": [
+              {
+                "vulnerable": false,
+                "criteria": "cpe:2.3:a:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"
+              },
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*",
+                "versionStartIncluding": "6.0.0",
+                "versionEndIncluding": "7.0.0"
+              },
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:acme:mongo-clone:7.0.0:*:*:*:*:*:*:*"
+              },
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

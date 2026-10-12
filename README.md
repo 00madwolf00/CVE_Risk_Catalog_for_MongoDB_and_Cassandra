@@ -15,9 +15,10 @@ the most and least vulnerable eligible version with a Critical-first ranking.
 ## Current foundation
 
 The scaffold defines the domain model, fixed version targets, dependencies, and
-team ownership. Member 1's first completed feature normalizes CVSS metrics and
-performs CPE-aware applicability checks. The remaining tasks implement the
-SQLAlchemy repository, NVD ingestion, the API, report generation, and ranking.
+team ownership. Member 1's completed analysis features normalize CVSS metrics,
+perform CPE-aware applicability checks, rank versions Critical-first, and
+explain when a version lacks enough evidence to rank. The remaining team work
+implements the SQLAlchemy repository, NVD ingestion, API, and report delivery.
 
 ## Safety and data handling
 
