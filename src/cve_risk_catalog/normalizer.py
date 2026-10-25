@@ -86,7 +86,7 @@ def _assessment_preference(assessment: CvssAssessment) -> tuple[int, int, str, s
 def dbms_from_cpe(criteria: str) -> Dbms | None:
     """Map only documented CPE vendor/product pairs; descriptions are never used."""
     parts = criteria.split(":")
-    if len(parts) < 6 or parts[0:2] != ["cpe", "2.3"]:
+    if len(parts) < 6 or parts[0:3] != ["cpe", "2.3", "a"]:
         return None
     return _PRODUCTS.get((parts[3].lower(), parts[4].lower()))
 
@@ -149,16 +149,9 @@ def extract_cpe_matches(configurations: Iterable[object]) -> tuple[CpeMatch, ...
         if not isinstance(node, dict):
             return
         for raw in node.get("cpeMatch", []):
-            if isinstance(raw, dict) and isinstance(raw.get("criteria"), str):
-                matches.append(
-                    CpeMatch(
-                        criteria=raw["criteria"], vulnerable=raw.get("vulnerable") is True,
-                        version_start_including=raw.get("versionStartIncluding"),
-                        version_start_excluding=raw.get("versionStartExcluding"),
-                        version_end_including=raw.get("versionEndIncluding"),
-                        version_end_excluding=raw.get("versionEndExcluding"),
-                    )
-                )
+            match = _cpe_match_from_raw(raw)
+            if match is not None:
+                matches.append(match)
         for child in node.get("nodes", []):
             visit(child)
 
@@ -168,14 +161,66 @@ def extract_cpe_matches(configurations: Iterable[object]) -> tuple[CpeMatch, ...
     return tuple(matches)
 
 
+def _cpe_match_from_raw(raw: object) -> CpeMatch | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("criteria"), str):
+        return None
+    return CpeMatch(
+        criteria=raw["criteria"], vulnerable=raw.get("vulnerable") is True,
+        version_start_including=raw.get("versionStartIncluding"),
+        version_start_excluding=raw.get("versionStartExcluding"),
+        version_end_including=raw.get("versionEndIncluding"),
+        version_end_excluding=raw.get("versionEndExcluding"),
+    )
+
+
+def _node_applies(node: object, *, dbms: Dbms, version: str) -> tuple[bool, tuple[CpeMatch, ...]]:
+    if not isinstance(node, dict):
+        return False, ()
+
+    terms: list[tuple[bool, tuple[CpeMatch, ...]]] = []
+    for raw in node.get("cpeMatch", []):
+        match = _cpe_match_from_raw(raw)
+        if match is not None:
+            applies = cpe_match_applies(match, dbms=dbms, version=version)
+            terms.append((applies, (match,) if applies else ()))
+    for child in node.get("nodes", []):
+        terms.append(_node_applies(child, dbms=dbms, version=version))
+
+    if not terms:
+        return False, ()
+
+    operator = str(node.get("operator", "OR")).upper()
+    if operator == "AND":
+        applies = all(result for result, _ in terms)
+        evidence = tuple(match for result, matches in terms if result for match in matches) if applies else ()
+    else:
+        applies = any(result for result, _ in terms)
+        evidence = tuple(match for result, matches in terms if result for match in matches)
+
+    if node.get("negate") is True:
+        return not applies, ()
+    return applies, evidence
+
+
+def _applicable_cpe_matches(configurations: Iterable[object], *, dbms: Dbms, version: str) -> tuple[CpeMatch, ...]:
+    applicable: list[CpeMatch] = []
+    for configuration in configurations:
+        if not isinstance(configuration, dict):
+            continue
+        for node in configuration.get("nodes", []):
+            applies, evidence = _node_applies(node, dbms=dbms, version=version)
+            if applies:
+                applicable.extend(evidence)
+    return tuple(dict.fromkeys(applicable))
+
+
 def normalize_nvd_cve(record: dict[str, object], *, dbms: Dbms, version: str) -> NormalizedCve:
     """Normalize one NVD 2.0 CVE object after confirming CPE applicability."""
     target_version = normalize_version(version)
     cve_id = normalize_cve_id(record.get("id"))
     descriptions = record.get("descriptions", [])
     description = _english_description(descriptions)
-    matches = extract_cpe_matches(record.get("configurations", []))
-    applicable = tuple(match for match in matches if cpe_match_applies(match, dbms=dbms, version=target_version))
+    applicable = _applicable_cpe_matches(record.get("configurations", []), dbms=dbms, version=target_version)
     if not applicable:
         raise ValueError(f"{cve_id} is not confirmed for {dbms.value} {target_version}")
     canonical = select_canonical_cvss(record.get("metrics", {}) if isinstance(record.get("metrics"), dict) else {})

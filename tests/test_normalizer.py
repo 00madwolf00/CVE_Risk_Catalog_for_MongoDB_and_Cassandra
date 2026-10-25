@@ -5,6 +5,7 @@ from pathlib import Path
 from cve_risk_catalog.models import CpeMatch, Dbms, Severity
 from cve_risk_catalog.normalizer import (
     cpe_match_applies,
+    dbms_from_cpe,
     normalize_cve_id,
     normalize_nvd_cve,
     select_canonical_cvss,
@@ -39,6 +40,29 @@ class NvdNormalizerTests(unittest.TestCase):
         )
         self.assertTrue(cpe_match_applies(match, dbms=Dbms.CASSANDRA, version="4.1.0"))
         self.assertFalse(cpe_match_applies(match, dbms=Dbms.CASSANDRA, version="4.2.0"))
+
+    def test_only_application_cpes_are_classified_as_supported_dbms(self):
+        self.assertEqual(
+            dbms_from_cpe("cpe:2.3:a:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"),
+            Dbms.MONGODB,
+        )
+        self.assertIsNone(
+            dbms_from_cpe("cpe:2.3:o:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"),
+        )
+
+    def test_and_configuration_requires_every_condition_to_apply(self):
+        record = json.loads(FIXTURE.read_text(encoding="utf-8"))["vulnerabilities"][0]["cve"]
+        record["configurations"] = [{
+            "nodes": [{
+                "operator": "AND",
+                "cpeMatch": [
+                    {"vulnerable": True, "criteria": "cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*"},
+                    {"vulnerable": True, "criteria": "cpe:2.3:a:apache:cassandra:*:*:*:*:*:*:*:*"},
+                ],
+            }],
+        }]
+        with self.assertRaises(ValueError):
+            normalize_nvd_cve(record, dbms=Dbms.MONGODB, version="7.0.0")
 
     def test_rejects_invalid_cve_and_cvss_values(self):
         with self.assertRaises(ValueError):
