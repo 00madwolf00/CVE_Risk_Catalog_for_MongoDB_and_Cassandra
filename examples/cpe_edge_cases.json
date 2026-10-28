@@ -57,5 +57,193 @@
         ]
       }
     ]
+  },
+  "preReleaseCve": {
+    "id": "CVE-2024-00011",
+    "published": "2024-01-01T00:00:00.000",
+    "lastModified": "2024-01-02T00:00:00.000",
+    "descriptions": [
+      {
+        "lang": "en",
+        "value": "Fixture modeled on CVE-2016-3427: Cassandra ranges plus a 4.0.0 beta1 pre-release CPE."
+      }
+    ],
+    "metrics": {
+      "cvssMetricV31": [
+        {
+          "source": "nvd@nist.gov",
+          "type": "Primary",
+          "cvssData": {
+            "version": "3.1",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "baseScore": 7.5
+          }
+        }
+      ]
+    },
+    "configurations": [
+      {
+        "nodes": [
+          {
+            "operator": "OR",
+            "cpeMatch": [
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:apache:cassandra:*:*:*:*:*:*:*:*",
+                "versionStartIncluding": "3.0.0",
+                "versionEndExcluding": "3.0.22"
+              },
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:apache:cassandra:4.0.0:beta1:*:*:*:*:*:*"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "notApplicableVersionCve": {
+    "id": "CVE-2024-00012",
+    "published": "2024-01-01T00:00:00.000",
+    "lastModified": "2024-01-02T00:00:00.000",
+    "descriptions": [
+      {
+        "lang": "en",
+        "value": "Fixture modeled on CVE-2017-2665: MongoDB CPE whose version is NOT APPLICABLE (-)."
+      }
+    ],
+    "metrics": {
+      "cvssMetricV31": [
+        {
+          "source": "nvd@nist.gov",
+          "type": "Primary",
+          "cvssData": {
+            "version": "3.1",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "baseScore": 7.5
+          }
+        }
+      ]
+    },
+    "configurations": [
+      {
+        "nodes": [
+          {
+            "operator": "OR",
+            "cpeMatch": [
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:mongodb:mongodb:-:*:*:*:*:*:*:*"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "applicationDeploymentCve": {
+    "id": "CVE-2024-00013",
+    "published": "2024-01-01T00:00:00.000",
+    "lastModified": "2024-01-02T00:00:00.000",
+    "descriptions": [
+      {
+        "lang": "en",
+        "value": "Fixture modeled on CVE-2014-8180: MongoDB only as deployed inside Red Hat Satellite."
+      }
+    ],
+    "metrics": {
+      "cvssMetricV31": [
+        {
+          "source": "nvd@nist.gov",
+          "type": "Primary",
+          "cvssData": {
+            "version": "3.1",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "baseScore": 7.5
+          }
+        }
+      ]
+    },
+    "configurations": [
+      {
+        "operator": "AND",
+        "nodes": [
+          {
+            "operator": "OR",
+            "negate": false,
+            "cpeMatch": [
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*"
+              }
+            ]
+          },
+          {
+            "operator": "OR",
+            "negate": false,
+            "cpeMatch": [
+              {
+                "vulnerable": false,
+                "criteria": "cpe:2.3:a:redhat:satellite:6.0:*:*:*:*:*:*:*"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "operatingSystemPlatformCve": {
+    "id": "CVE-2024-00014",
+    "published": "2024-01-01T00:00:00.000",
+    "lastModified": "2024-01-02T00:00:00.000",
+    "descriptions": [
+      {
+        "lang": "en",
+        "value": "Fixture modeled on CVE-2019-2390: a MongoDB range that applies when running on Windows."
+      }
+    ],
+    "metrics": {
+      "cvssMetricV31": [
+        {
+          "source": "nvd@nist.gov",
+          "type": "Primary",
+          "cvssData": {
+            "version": "3.1",
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "baseScore": 7.5
+          }
+        }
+      ]
+    },
+    "configurations": [
+      {
+        "operator": "AND",
+        "nodes": [
+          {
+            "operator": "OR",
+            "negate": false,
+            "cpeMatch": [
+              {
+                "vulnerable": true,
+                "criteria": "cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*",
+                "versionStartIncluding": "4.4.0",
+                "versionEndExcluding": "4.4.9"
+              }
+            ]
+          },
+          {
+            "operator": "OR",
+            "negate": false,
+            "cpeMatch": [
+              {
+                "vulnerable": false,
+                "criteria": "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"
+              }
+            ]
+          }
+        ]
+      }
+    ]
   }
 }
