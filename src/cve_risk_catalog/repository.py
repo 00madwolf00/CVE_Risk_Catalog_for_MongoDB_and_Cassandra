@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, select
+from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
 from .db import (
     AffectedCpeMatch,
@@ -124,8 +124,7 @@ class CatalogRepository:
         """Return the CVEs confirmed for one exact supported version, ordered by CVE ID."""
         version_row = self._version_row(dbms, version)
         links = self._session.scalars(
-            select(AffectedVersion)
-            .join(AffectedVersion.cve)
+            _links_query()
             .where(AffectedVersion.version_pk == version_row.id)
             .order_by(Cve.cve_id)
         )
@@ -134,8 +133,7 @@ class CatalogRepository:
     def all_affected(self) -> tuple[NormalizedCve, ...]:
         """Return every CVE/version association, ready for ranking.build_comparison_report."""
         links = self._session.scalars(
-            select(AffectedVersion)
-            .join(AffectedVersion.cve)
+            _links_query()
             .join(AffectedVersion.version)
             .join(ProductVersion.product)
             .order_by(DbmsProduct.name, ProductVersion.version, Cve.cve_id)
@@ -150,6 +148,23 @@ class CatalogRepository:
             return self._versions[(dbms, version)]
         except KeyError:
             raise UnsupportedVersionError(f"Unsupported version: {dbms.value} {version}") from None
+
+
+def _links_query() -> Select[tuple[AffectedVersion]]:
+    """Links with everything _to_normalized reads loaded up front.
+
+    Without these options each link lazily loads its CVE, assessments, version,
+    and CPE evidence, issuing several queries per CVE (the N+1 problem).
+    """
+    return (
+        select(AffectedVersion)
+        .join(AffectedVersion.cve)
+        .options(
+            contains_eager(AffectedVersion.cve).selectinload(Cve.assessments),
+            joinedload(AffectedVersion.version).joinedload(ProductVersion.product),
+            selectinload(AffectedVersion.cpe_matches),
+        )
+    )
 
 
 def _new_cve(record: NormalizedCve, snapshot: SourceSnapshot | None) -> Cve:

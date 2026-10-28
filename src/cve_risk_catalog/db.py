@@ -118,6 +118,9 @@ class CvssAssessmentRow(Base):
             unique=True,
             sqlite_where=text("is_canonical = 1"),
         ),
+        # Loading a CVE's assessments filters by cve_pk alone, which the partial
+        # index above cannot serve.
+        Index("ix_cvss_assessment_cve_pk", "cve_pk"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -137,6 +140,11 @@ class AffectedVersion(Base):
     """Many-to-many link: a CVE confirmed by CPE evidence to affect one exact version."""
 
     __tablename__ = "affected_version"
+    __table_args__ = (
+        # The primary key (cve_pk, version_pk) serves "versions of a CVE"; exact
+        # version lookups need the reverse order.
+        Index("ix_affected_version_version_pk", "version_pk", "cve_pk"),
+    )
 
     cve_pk: Mapped[int] = mapped_column(ForeignKey("cve.id", ondelete="CASCADE"), primary_key=True)
     version_pk: Mapped[int] = mapped_column(ForeignKey("product_version.id"), primary_key=True)
@@ -158,6 +166,7 @@ class AffectedCpeMatch(Base):
             ["affected_version.cve_pk", "affected_version.version_pk"],
             ondelete="CASCADE",
         ),
+        Index("ix_affected_cpe_match_link", "cve_pk", "version_pk"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
