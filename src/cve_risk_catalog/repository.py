@@ -7,6 +7,7 @@ and the caller commits or rolls back the session.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,6 +26,16 @@ from .models import CpeMatch, CvssAssessment, Dbms, NormalizedCve, Severity
 
 class UnsupportedVersionError(ValueError):
     """The DBMS/version is not one of the seeded SRS comparison targets."""
+
+
+@dataclass(slots=True)
+class ImportResult:
+    """What one add_normalized call changed; CVE counts are per distinct CVE ID."""
+
+    inserted: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    links_added: int = 0
 
 
 class CatalogRepository:
@@ -53,18 +64,61 @@ class CatalogRepository:
 
     def add_normalized(
         self, records: Iterable[NormalizedCve], *, snapshot: SourceSnapshot | None = None
-    ) -> None:
-        """Persist each CVE once and link it to every exact version it affects."""
+    ) -> ImportResult:
+        """Upsert each CVE by ID and link it to every exact version it affects.
+
+        Re-importing the same NVD record changes nothing.  A record whose
+        raw_record_hash changed (NVD modified it) replaces the stored CVE fields,
+        canonical CVSS, and CPE evidence in place, so no duplicates are created.
+        Links absent from this import are kept: a failed or partial import must
+        not remove previously accepted data.
+        """
+        result = ImportResult()
+        changed: set[str] = set()  # CVE IDs inserted or updated by this call
+        seen: set[str] = set()
         for record in records:
             version = self._version_row(record.dbms, record.version)
             cve = self._session.scalar(select(Cve).where(Cve.cve_id == record.cve_id))
-            if cve is None:
-                cve = _new_cve(record, snapshot)
-                self._session.add(cve)
-            link = AffectedVersion(version=version)
+            if record.cve_id not in seen:
+                seen.add(record.cve_id)
+                if cve is None:
+                    cve = _new_cve(record, snapshot)
+                    self._session.add(cve)
+                    changed.add(record.cve_id)
+                    result.inserted += 1
+                elif cve.raw_record_hash != record.raw_record_hash:
+                    self._update_cve(cve, record, snapshot)
+                    changed.add(record.cve_id)
+                    result.updated += 1
+                else:
+                    result.unchanged += 1
+
+            link = next((item for item in cve.affected_versions if item.version is version), None)
+            if link is None:
+                link = AffectedVersion(version=version)
+                cve.affected_versions.append(link)
+                result.links_added += 1
+            elif record.cve_id in changed:
+                link.cpe_matches.clear()
+            else:
+                continue
             link.cpe_matches.extend(_cpe_match_row(match) for match in record.cpe_matches)
-            cve.affected_versions.append(link)
         self._session.flush()
+        return result
+
+    def _update_cve(self, cve: Cve, record: NormalizedCve, snapshot: SourceSnapshot | None) -> None:
+        cve.description = record.description
+        cve.nvd_url = record.nvd_url
+        cve.published_at = record.published_at
+        cve.last_modified_at = record.last_modified_at
+        cve.raw_record_hash = record.raw_record_hash
+        cve.snapshot = snapshot
+        cve.assessments[:] = [row for row in cve.assessments if not row.is_canonical]
+        # Delete the old canonical row before inserting its replacement, so the
+        # one-canonical-per-CVE unique index is never violated mid-flush.
+        self._session.flush()
+        if record.canonical_cvss is not None:
+            cve.assessments.append(_assessment_row(record.canonical_cvss))
 
     def cves_for_version(self, dbms: Dbms, version: str) -> tuple[NormalizedCve, ...]:
         """Return the CVEs confirmed for one exact supported version, ordered by CVE ID."""

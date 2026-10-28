@@ -7,11 +7,19 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from cve_risk_catalog.config import SUPPORTED_VERSIONS
-from cve_risk_catalog.db import AffectedVersion, Cve, CvssAssessmentRow, create_engine_for, init_db, seed_supported_versions
-from cve_risk_catalog.models import Dbms, NormalizedCve
+from cve_risk_catalog.db import (
+    AffectedCpeMatch,
+    AffectedVersion,
+    Cve,
+    CvssAssessmentRow,
+    create_engine_for,
+    init_db,
+    seed_supported_versions,
+)
+from cve_risk_catalog.models import CpeMatch, CvssAssessment, Dbms, NormalizedCve, Severity
 from cve_risk_catalog.normalizer import normalize_nvd_cve
 from cve_risk_catalog.ranking import build_comparison_report
-from cve_risk_catalog.repository import CatalogRepository, UnsupportedVersionError
+from cve_risk_catalog.repository import CatalogRepository, ImportResult, UnsupportedVersionError
 
 
 FIXTURE = Path(__file__).parents[1] / "examples" / "nvd_cve_fixture.json"
@@ -31,7 +39,9 @@ def normalize_fixture() -> list[NormalizedCve]:
     return normalized
 
 
-class CatalogRepositoryTests(unittest.TestCase):
+class CatalogTestCase(unittest.TestCase):
+    """Fresh in-memory catalog with the eight SRS versions seeded."""
+
     def setUp(self):
         self.engine = create_engine_for("sqlite://")
         init_db(self.engine)
@@ -47,6 +57,8 @@ class CatalogRepositoryTests(unittest.TestCase):
     def count(self, model) -> int:
         return self.session.scalar(select(func.count()).select_from(model))
 
+
+class CatalogRepositoryTests(CatalogTestCase):
     def test_stores_each_cve_once_with_one_link_per_affected_version(self):
         # CVE-2024-00001 affects MongoDB 7.0.0; CVE-2024-00002 affects Cassandra 4.0.0 and 4.1.0.
         self.assertEqual(len(self.normalized), 3)
@@ -101,6 +113,54 @@ class CatalogRepositoryTests(unittest.TestCase):
             build_comparison_report(self.repository.all_affected()),
             build_comparison_report(self.normalized),
         )
+
+
+class IdempotentImportTests(CatalogTestCase):
+    def setUp(self):
+        super().setUp()
+        self.first = self.repository.add_normalized(self.normalized)
+
+    def test_first_import_reports_distinct_cves_and_links(self):
+        self.assertEqual(self.first, ImportResult(inserted=2, updated=0, unchanged=0, links_added=3))
+
+    def test_reimporting_the_same_snapshot_changes_nothing(self):
+        second = self.repository.add_normalized(self.normalized)
+        self.assertEqual(second, ImportResult(inserted=0, updated=0, unchanged=2, links_added=0))
+        self.assertEqual(self.count(Cve), 2)
+        self.assertEqual(self.count(AffectedVersion), 3)
+        self.assertEqual(self.count(CvssAssessmentRow), 2)
+        self.assertEqual(self.count(AffectedCpeMatch), 3)
+
+    def test_modified_nvd_record_is_updated_in_place(self):
+        original = next(item for item in self.normalized if item.cve_id == "CVE-2024-00001")
+        rescored = replace(
+            original,
+            last_modified_at="2026-10-27T00:00:00.000",
+            canonical_cvss=CvssAssessment("3.1", 7.5, Severity.HIGH, None, "nvd@nist.gov", "Primary"),
+            cpe_matches=(CpeMatch(criteria="cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*", vulnerable=True,
+                                  version_start_including="7.0.0", version_end_excluding="7.0.5"),),
+            raw_record_hash="1" * 64,
+        )
+        result = self.repository.add_normalized([rescored])
+        self.assertEqual(result, ImportResult(inserted=0, updated=1, unchanged=0, links_added=0))
+        self.assertEqual(self.count(Cve), 2)
+        self.assertEqual(self.count(CvssAssessmentRow), 2)
+        self.assertEqual(self.count(AffectedCpeMatch), 3)
+        self.session.expire_all()
+        (stored,) = self.repository.cves_for_version(Dbms.MONGODB, "7.0.0")
+        self.assertEqual(stored, rescored)
+
+    def test_new_version_for_a_known_cve_adds_only_a_link(self):
+        known = next(item for item in self.normalized if item.cve_id == "CVE-2024-00001")
+        result = self.repository.add_normalized([replace(known, version="6.0.0")])
+        self.assertEqual(result, ImportResult(inserted=0, updated=0, unchanged=1, links_added=1))
+        self.assertEqual(self.count(Cve), 2)
+        self.assertEqual(self.count(AffectedVersion), 4)
+
+    def test_partial_reimport_keeps_previously_accepted_links(self):
+        cassandra_only = [item for item in self.normalized if item.dbms is Dbms.CASSANDRA]
+        self.repository.add_normalized(cassandra_only)
+        self.assertEqual(self.count(AffectedVersion), 3)
 
 
 def _key(item: NormalizedCve) -> tuple[str, str, str]:
