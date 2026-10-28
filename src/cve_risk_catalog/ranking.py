@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -10,12 +11,13 @@ from .config import SUPPORTED_VERSIONS
 from .models import Dbms, NormalizedCve, Severity
 
 
-# A higher severity receives more influence only after the severity-count order
-# has tied.  The counts themselves remain the primary project requirement.
+# SRS "Severity and weighted average": weights 3 for Critical, 2 for High, and
+# 1 for Medium/Low.  The weighted average only breaks ties after the
+# severity-count order; the counts remain the primary project requirement.
 _SEVERITY_WEIGHT = {
-    Severity.CRITICAL: 4,
-    Severity.HIGH: 3,
-    Severity.MEDIUM: 2,
+    Severity.CRITICAL: 3,
+    Severity.HIGH: 2,
+    Severity.MEDIUM: 1,
     Severity.LOW: 1,
 }
 
@@ -192,15 +194,18 @@ def least_vulnerable(risks: Iterable[VersionRisk]) -> VersionRisk:
 
 def _build_version_risk(dbms: Dbms, version: str, records: list[NormalizedCve]) -> VersionRisk:
     counts = {severity: 0 for severity in Severity}
-    numerator = 0.0
+    weighted_scores: list[float] = []
     denominator = 0
     for record in records:
         assessment = record.canonical_cvss
         assert assessment is not None  # filtered by build_version_risks
         counts[assessment.severity] += 1
         weight = _SEVERITY_WEIGHT[assessment.severity]
-        numerator += assessment.base_score * weight
+        weighted_scores.append(assessment.base_score * weight)
         denominator += weight
+    # fsum is exactly rounded, so the average does not depend on record order
+    # (e.g. in-memory order versus database order) and reports stay reproducible.
+    numerator = math.fsum(weighted_scores)
     return VersionRisk(
         dbms=dbms,
         version=version,

@@ -67,6 +67,16 @@ class CriticalFirstRankingTests(unittest.TestCase):
         self.assertEqual((ranked[0].dbms, ranked[0].version), (Dbms.MONGODB, "6.0.0"))
         self.assertAlmostEqual(ranked[0].weighted_cvss, 9.8)
 
+    def test_weighted_cvss_uses_srs_weights(self):
+        # SRS weights: Critical 3, Medium 1 -> (10.0 * 3 + 4.0 * 1) / (3 + 1) = 8.5.
+        (risk,) = build_version_risks(
+            [
+                cve("CVE-2024-00011", Dbms.MONGODB, "5.0.0", 10.0),
+                cve("CVE-2024-00012", Dbms.MONGODB, "5.0.0", 4.0),
+            ]
+        )
+        self.assertAlmostEqual(risk.weighted_cvss, 8.5)
+
     def test_empty_ranking_has_no_most_or_least_result(self):
         with self.assertRaises(ValueError):
             most_vulnerable(())
