@@ -43,6 +43,7 @@ def assessment(score: float = 9.8, severity: str = "critical", canonical: bool =
 
 class CatalogSchemaTests(unittest.TestCase):
     def setUp(self):
+        # Use a fresh schema so prior rows cannot influence the constraint checks.
         self.engine = create_engine_for("sqlite://")
         init_db(self.engine)
         self.session = Session(self.engine)
@@ -59,6 +60,8 @@ class CatalogSchemaTests(unittest.TestCase):
                 "dbms_product",
                 "product_version",
                 "source_snapshot",
+                "ingestion_run",
+                "ingestion_diagnostic",
                 "cve",
                 "cvss_assessment",
                 "affected_version",

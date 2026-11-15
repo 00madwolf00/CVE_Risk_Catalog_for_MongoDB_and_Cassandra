@@ -74,6 +74,7 @@ class CatalogRepository:
         not remove previously accepted data.
         """
         result = ImportResult()
+        # One CVE ID can occur under several target versions. Count it once and process each link.
         changed: set[str] = set()  # CVE IDs inserted or updated by this call
         seen: set[str] = set()
         for record in records:
@@ -99,6 +100,7 @@ class CatalogRepository:
                 cve.affected_versions.append(link)
                 result.links_added += 1
             elif record.cve_id in changed:
+                # Replace evidence for this imported version when the source record changes.
                 link.cpe_matches.clear()
             else:
                 continue

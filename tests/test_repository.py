@@ -27,6 +27,7 @@ FIXTURE = Path(__file__).parents[1] / "examples" / "nvd_cve_fixture.json"
 
 def normalize_fixture() -> list[NormalizedCve]:
     """Normalize every fixture CVE against every SRS version, keeping confirmed pairs."""
+    # Build the same per-version records the repository receives during ingestion.
     records = [item["cve"] for item in json.loads(FIXTURE.read_text(encoding="utf-8"))["vulnerabilities"]]
     normalized = []
     for record in records:

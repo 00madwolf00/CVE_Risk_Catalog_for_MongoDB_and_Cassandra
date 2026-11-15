@@ -28,3 +28,14 @@ whether a CVE applies to a selected version.
 
 See [Architecture](Documentation/ARCHITECTURE.md) and the
 [team plan](Documentation/TEAM_CONTRIBUTIONS.md).
+
+## NVD client settings
+
+Set these environment variables in the process that runs live ingestion.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NVD_API_KEY` | Unset | Optional NVD key sent in the request header. |
+| `NVD_REQUEST_INTERVAL_SECONDS` | `6` | Minimum interval between request starts for each client, including retries. |
+| `NVD_TIMEOUT_SECONDS` | `15` | Network timeout in seconds. |
+| `NVD_MAX_RETRIES` | `3` | Maximum retries per page after the first attempt. |
