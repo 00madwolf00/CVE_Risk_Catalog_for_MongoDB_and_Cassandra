@@ -35,6 +35,7 @@ class ExactVersionLookupPerformanceTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # Seed once so the timed checks measure reads without including catalog setup.
         cls.engine = create_engine_for("sqlite://")
         init_db(cls.engine)
         cls.session = Session(cls.engine)
@@ -65,6 +66,7 @@ class ExactVersionLookupPerformanceTests(unittest.TestCase):
         return result, statements
 
     def test_exact_version_lookup_uses_the_version_index(self):
+        # Explain the actual query and parameters used by the repository.
         _, statements = self.capture_sql(lambda: self.repository.cves_for_version(Dbms.MONGODB, "7.0.0"))
         statement, parameters = next(
             (sql, params) for sql, params in statements if "FROM affected_version JOIN cve" in sql

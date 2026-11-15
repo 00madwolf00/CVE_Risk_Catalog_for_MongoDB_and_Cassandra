@@ -80,6 +80,49 @@ class SourceSnapshot(Base):
     nvd_timestamp: Mapped[str | None] = mapped_column(String(32))
 
 
+class IngestionRun(Base):
+    """Durable status and counts for one attempt to import a target version."""
+
+    __tablename__ = "ingestion_run"
+    __table_args__ = (CheckConstraint("status IN ('running', 'succeeded', 'failed')"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dbms: Mapped[str] = mapped_column(String(32))
+    version: Mapped[str] = mapped_column(String(32))
+    source_kind: Mapped[str] = mapped_column(String(16))
+    source_ref: Mapped[str] = mapped_column(String(512))
+    # Only a successful catalog transaction attaches a snapshot to the run.
+    snapshot_id: Mapped[int | None] = mapped_column(ForeignKey("source_snapshot.id"))
+    started_at: Mapped[str] = mapped_column(String(32))
+    finished_at: Mapped[str | None] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    processed_count: Mapped[int] = mapped_column(default=0)
+    accepted_count: Mapped[int] = mapped_column(default=0)
+    duplicate_count: Mapped[int] = mapped_column(default=0)
+    rejected_count: Mapped[int] = mapped_column(default=0)
+    flagged_count: Mapped[int] = mapped_column(default=0)
+    failure_reason: Mapped[str | None] = mapped_column(String(128))
+
+    diagnostics: Mapped[list[IngestionDiagnostic]] = relationship(
+        order_by="IngestionDiagnostic.record_number",
+        cascade="all, delete-orphan",
+    )
+
+
+class IngestionDiagnostic(Base):
+    """A rejected or ambiguous input record and its review reason."""
+
+    __tablename__ = "ingestion_diagnostic"
+    __table_args__ = (CheckConstraint("status IN ('rejected', 'flagged')"),)
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("ingestion_run.id"), primary_key=True)
+    # Use the input position because a rejected record may have no usable CVE ID.
+    record_number: Mapped[int] = mapped_column(primary_key=True)
+    cve_id: Mapped[str | None] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(128))
+
+
 class Cve(Base):
     """One NVD CVE record, stored once however many versions it affects."""
 
@@ -197,7 +240,7 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
 
 
 def init_db(engine: Engine) -> None:
-    """Create any missing tables. The schema is fixed, so create_all replaces migrations."""
+    """Create missing tables, including ingestion tracking in existing catalogs."""
     Base.metadata.create_all(engine)
 
 
