@@ -40,6 +40,9 @@ class CpeMatch:
     version_start_excluding: str | None = None
     version_end_including: str | None = None
     version_end_excluding: str | None = None
+    # True when an AND configuration also requires another, non-vulnerable
+    # application, e.g. MongoDB only as deployed inside Red Hat Satellite.
+    deployment_specific: bool = False
 
 
 @dataclass(frozen=True, slots=True)

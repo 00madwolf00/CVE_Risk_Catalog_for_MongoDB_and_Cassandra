@@ -4,7 +4,9 @@ from pathlib import Path
 
 from cve_risk_catalog.models import CpeMatch, Dbms, Severity
 from cve_risk_catalog.normalizer import (
+    AmbiguousApplicabilityError,
     cpe_match_applies,
+    dbms_from_cpe,
     normalize_cve_id,
     normalize_nvd_cve,
     select_canonical_cvss,
@@ -40,6 +42,29 @@ class NvdNormalizerTests(unittest.TestCase):
         self.assertTrue(cpe_match_applies(match, dbms=Dbms.CASSANDRA, version="4.1.0"))
         self.assertFalse(cpe_match_applies(match, dbms=Dbms.CASSANDRA, version="4.2.0"))
 
+    def test_only_application_cpes_are_classified_as_supported_dbms(self):
+        self.assertEqual(
+            dbms_from_cpe("cpe:2.3:a:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"),
+            Dbms.MONGODB,
+        )
+        self.assertIsNone(
+            dbms_from_cpe("cpe:2.3:o:mongodb:mongodb:7.0.0:*:*:*:*:*:*:*"),
+        )
+
+    def test_and_configuration_requires_every_condition_to_apply(self):
+        record = json.loads(FIXTURE.read_text(encoding="utf-8"))["vulnerabilities"][0]["cve"]
+        record["configurations"] = [{
+            "nodes": [{
+                "operator": "AND",
+                "cpeMatch": [
+                    {"vulnerable": True, "criteria": "cpe:2.3:a:mongodb:mongodb:*:*:*:*:*:*:*:*"},
+                    {"vulnerable": True, "criteria": "cpe:2.3:a:apache:cassandra:*:*:*:*:*:*:*:*"},
+                ],
+            }],
+        }]
+        with self.assertRaises(ValueError):
+            normalize_nvd_cve(record, dbms=Dbms.MONGODB, version="7.0.0")
+
     def test_rejects_invalid_cve_and_cvss_values(self):
         with self.assertRaises(ValueError):
             normalize_cve_id("not-a-cve")
@@ -67,3 +92,34 @@ class NvdNormalizerTests(unittest.TestCase):
         self.assertEqual(len(normalized.cpe_matches), 2)
         self.assertTrue(all(match.vulnerable for match in normalized.cpe_matches))
         self.assertTrue(all("mongodb:mongodb" in match.criteria for match in normalized.cpe_matches))
+
+    def test_pre_release_cpe_update_does_not_confirm_the_exact_release(self):
+        record = json.loads(EDGE_FIXTURE.read_text(encoding="utf-8"))["preReleaseCve"]
+        # The 3.0.x range is real evidence for 3.0.0.
+        normalized = normalize_nvd_cve(record, dbms=Dbms.CASSANDRA, version="3.0.0")
+        self.assertEqual(len(normalized.cpe_matches), 1)
+        # 4.0.0:beta1 names a pre-release build, so 4.0.0 is flagged rather than counted.
+        with self.assertRaises(AmbiguousApplicabilityError):
+            normalize_nvd_cve(record, dbms=Dbms.CASSANDRA, version="4.0.0")
+        # 4.1.0 is not named at all, so it is not ambiguous either.
+        with self.assertRaises(ValueError) as raised:
+            normalize_nvd_cve(record, dbms=Dbms.CASSANDRA, version="4.1.0")
+        self.assertNotIsInstance(raised.exception, AmbiguousApplicabilityError)
+
+    def test_not_applicable_cpe_version_is_flagged_not_a_wildcard(self):
+        record = json.loads(EDGE_FIXTURE.read_text(encoding="utf-8"))["notApplicableVersionCve"]
+        match = CpeMatch(criteria="cpe:2.3:a:mongodb:mongodb:-:*:*:*:*:*:*:*", vulnerable=True)
+        self.assertFalse(cpe_match_applies(match, dbms=Dbms.MONGODB, version="7.0.0"))
+        with self.assertRaises(AmbiguousApplicabilityError):
+            normalize_nvd_cve(record, dbms=Dbms.MONGODB, version="7.0.0")
+
+    def test_and_configuration_with_another_application_is_flagged(self):
+        record = json.loads(EDGE_FIXTURE.read_text(encoding="utf-8"))["applicationDeploymentCve"]
+        with self.assertRaises(AmbiguousApplicabilityError):
+            normalize_nvd_cve(record, dbms=Dbms.MONGODB, version="4.4.0")
+
+    def test_and_configuration_with_operating_system_platform_still_confirms(self):
+        record = json.loads(EDGE_FIXTURE.read_text(encoding="utf-8"))["operatingSystemPlatformCve"]
+        normalized = normalize_nvd_cve(record, dbms=Dbms.MONGODB, version="4.4.0")
+        self.assertEqual(normalized.cve_id, "CVE-2024-00014")
+        self.assertFalse(normalized.cpe_matches[0].deployment_specific)
