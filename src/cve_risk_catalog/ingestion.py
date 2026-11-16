@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 from .config import SUPPORTED_VERSIONS
 from .db import IngestionDiagnostic, IngestionRun
 from .models import Dbms, NormalizedCve
-from .normalizer import AmbiguousApplicabilityError, normalize_cve_id, normalize_nvd_cve
+from .normalizer import AmbiguousApplicabilityError, NotApplicableError, normalize_cve_id, normalize_nvd_cve
 from .nvd_client import NVD_CVE_URL, NvdClient, NvdClientError
 from .repository import CatalogRepository, ImportResult, UnsupportedVersionError
 
@@ -28,6 +28,8 @@ class IngestionResult:
     flagged: int
     changes: ImportResult
     run_id: int
+    # Valid CVEs that do not affect the target version; counted, never sent for review.
+    not_applicable: int = 0
 
 
 class IngestionService:
@@ -97,7 +99,7 @@ class IngestionService:
 
         records: dict[str, NormalizedCve] = {}
         diagnostics: list[IngestionDiagnostic] = []
-        processed = duplicates = 0
+        processed = duplicates = not_applicable = 0
         nvd_timestamp = None
         failure_reason = "Unable to read or normalize the NVD payload"
         try:
@@ -122,6 +124,9 @@ class IngestionService:
                         continue
                     try:
                         normalized = normalize_nvd_cve(cve, dbms=dbms, version=version)
+                    except NotApplicableError:
+                        # Retrieval returns every CVE for the product; most affect other versions.
+                        not_applicable += 1
                     except AmbiguousApplicabilityError:
                         diagnostics.append(IngestionDiagnostic(
                             record_number=processed, cve_id=cve_id, status="flagged",
@@ -130,7 +135,7 @@ class IngestionService:
                     except (ValueError, TypeError, OverflowError):
                         diagnostics.append(IngestionDiagnostic(
                             record_number=processed, cve_id=cve_id, status="rejected",
-                            reason="Invalid CVE data or target version applicability could not be confirmed",
+                            reason="Invalid CVE data",
                         ))
                     else:
                         if cve_id in records:
@@ -156,7 +161,9 @@ class IngestionService:
                 # The repository counts unchanged CVE records separately from newly added links.
                 run.duplicate_count = duplicates + changes.unchanged
                 _finish_run(run, processed, diagnostics)
-                result = IngestionResult(len(records), run.rejected_count, run.flagged_count, changes, run_id)
+                result = IngestionResult(
+                    len(records), run.rejected_count, run.flagged_count, changes, run_id, not_applicable
+                )
         except Exception as error:
             try:
                 # Record the failure after rollback using a fixed message that omits raw provider details.

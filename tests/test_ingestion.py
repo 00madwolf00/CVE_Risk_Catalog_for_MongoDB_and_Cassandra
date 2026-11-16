@@ -31,7 +31,9 @@ class IngestionServiceTests(unittest.TestCase):
         first = self.service.ingest_fixture(FIXTURE, Dbms.CASSANDRA, "4.1.0")
         repeated = self.service.ingest_fixture(FIXTURE, Dbms.CASSANDRA, "4.1.0")
 
-        self.assertEqual((first.accepted, first.rejected, first.flagged), (1, 1, 0))
+        # The MongoDB-only CVE is valid data that does not affect Cassandra: not applicable, not rejected.
+        self.assertEqual((first.accepted, first.rejected, first.flagged, first.not_applicable), (1, 0, 0, 1))
+        self.assertEqual(self.service.get_run(first.run_id).diagnostics, [])
         self.assertEqual((first.changes.inserted, first.changes.links_added), (1, 1))
         self.assertEqual((repeated.changes.unchanged, repeated.changes.links_added), (1, 0))
         self.assertEqual(self.service.get_run(repeated.run_id).duplicate_count, 1)
