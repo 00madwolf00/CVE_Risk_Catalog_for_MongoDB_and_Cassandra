@@ -5,6 +5,7 @@ from pathlib import Path
 from cve_risk_catalog.models import CpeMatch, Dbms, Severity
 from cve_risk_catalog.normalizer import (
     AmbiguousApplicabilityError,
+    NotApplicableError,
     cpe_match_applies,
     dbms_from_cpe,
     normalize_cve_id,
@@ -101,8 +102,8 @@ class NvdNormalizerTests(unittest.TestCase):
         # 4.0.0:beta1 names a pre-release build, so 4.0.0 is flagged rather than counted.
         with self.assertRaises(AmbiguousApplicabilityError):
             normalize_nvd_cve(record, dbms=Dbms.CASSANDRA, version="4.0.0")
-        # 4.1.0 is not named at all, so it is not ambiguous either.
-        with self.assertRaises(ValueError) as raised:
+        # 4.1.0 is not named at all, so it is simply not applicable, not ambiguous.
+        with self.assertRaises(NotApplicableError) as raised:
             normalize_nvd_cve(record, dbms=Dbms.CASSANDRA, version="4.1.0")
         self.assertNotIsInstance(raised.exception, AmbiguousApplicabilityError)
 

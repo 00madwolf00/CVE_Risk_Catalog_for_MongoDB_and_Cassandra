@@ -18,6 +18,7 @@ from .db import (
     Cve,
     CvssAssessmentRow,
     DbmsProduct,
+    IngestionRun,
     ProductVersion,
     SourceSnapshot,
 )
@@ -36,6 +37,33 @@ class ImportResult:
     updated: int = 0
     unchanged: int = 0
     links_added: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotInfo:
+    """Where and when the stored version of a CVE record was retrieved."""
+
+    source_kind: str
+    source_ref: str
+    retrieved_at: str
+    nvd_timestamp: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class VersionSource:
+    """The latest successful ingestion of one version: its snapshot and review count."""
+
+    snapshot: SnapshotInfo
+    flagged_count: int
+    finished_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogEntry:
+    """A CVE confirmed for one version, with the provenance of its stored record."""
+
+    cve: NormalizedCve
+    snapshot: SnapshotInfo | None
 
 
 class CatalogRepository:
@@ -132,6 +160,51 @@ class CatalogRepository:
         )
         return tuple(_to_normalized(link) for link in links)
 
+    def entries_for_version(self, dbms: Dbms, version: str) -> tuple[CatalogEntry, ...]:
+        """Like cves_for_version, but with each record's snapshot provenance (SRS REQ-7)."""
+        version_row = self._version_row(dbms, version)
+        links = self._session.scalars(
+            _links_query()
+            .options(contains_eager(AffectedVersion.cve).selectinload(Cve.snapshot))
+            .where(AffectedVersion.version_pk == version_row.id)
+            .order_by(Cve.cve_id)
+        )
+        return tuple(CatalogEntry(_to_normalized(link), _snapshot_info(link.cve.snapshot)) for link in links)
+
+    def has_catalog_data(self, dbms: Dbms, version: str) -> bool:
+        """True once the version has a successful ingestion run or any stored CVE link.
+
+        Distinguishes "no matching CVEs" (data exists, nothing matched) from
+        "catalog data unavailable" (nothing has been ingested yet) for SRS REQ-9.
+        """
+        version_row = self._version_row(dbms, version)
+        succeeded = self._session.scalar(
+            select(IngestionRun.id)
+            .where(IngestionRun.dbms == dbms.value, IngestionRun.version == version, IngestionRun.status == "succeeded")
+            .limit(1)
+        )
+        if succeeded is not None:
+            return True
+        return self._session.scalar(
+            select(AffectedVersion.cve_pk).where(AffectedVersion.version_pk == version_row.id).limit(1)
+        ) is not None
+
+    def latest_sources(self) -> dict[tuple[Dbms, str], VersionSource]:
+        """For each ingested version, the snapshot of its most recent successful run (REQ-12)."""
+        rows = self._session.execute(
+            select(IngestionRun, SourceSnapshot)
+            .join(SourceSnapshot, IngestionRun.snapshot_id == SourceSnapshot.id)
+            .where(IngestionRun.status == "succeeded")
+            .order_by(IngestionRun.id)
+        )
+        sources: dict[tuple[Dbms, str], VersionSource] = {}
+        for run, snapshot in rows:
+            # Ordered by run ID, so a later run replaces an earlier one.
+            sources[(Dbms(run.dbms), run.version)] = VersionSource(
+                snapshot=_snapshot_info(snapshot), flagged_count=run.flagged_count, finished_at=run.finished_at
+            )
+        return sources
+
     def all_affected(self) -> tuple[NormalizedCve, ...]:
         """Return every CVE/version association, ready for ranking.build_comparison_report."""
         links = self._session.scalars(
@@ -166,6 +239,17 @@ def _links_query() -> Select[tuple[AffectedVersion]]:
             joinedload(AffectedVersion.version).joinedload(ProductVersion.product),
             selectinload(AffectedVersion.cpe_matches),
         )
+    )
+
+
+def _snapshot_info(snapshot: SourceSnapshot | None) -> SnapshotInfo | None:
+    if snapshot is None:
+        return None
+    return SnapshotInfo(
+        source_kind=snapshot.source_kind,
+        source_ref=snapshot.source_ref,
+        retrieved_at=snapshot.retrieved_at,
+        nvd_timestamp=snapshot.nvd_timestamp,
     )
 
 

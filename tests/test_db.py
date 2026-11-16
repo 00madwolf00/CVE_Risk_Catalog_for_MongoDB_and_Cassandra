@@ -57,6 +57,7 @@ class CatalogSchemaTests(unittest.TestCase):
         self.assertEqual(
             set(inspect(self.engine).get_table_names()),
             {
+                "alembic_version",  # migration bookkeeping
                 "dbms_product",
                 "product_version",
                 "source_snapshot",
