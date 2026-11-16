@@ -15,6 +15,8 @@ the canonical CVE/CVSS records and Appendix B version list.
 
 ## Member 2 - relational catalog
 
+**Status: all four Member 2 commits below are completed in this repository.**
+
 1. `feat: add SQLAlchemy CVE catalog schema` — ORM tables, migrations, tests.
 2. `feat: persist CVE assessments and affected-version links` — repository, tests.
 3. `feat: make NVD imports idempotent` — repository/upsert tests.
