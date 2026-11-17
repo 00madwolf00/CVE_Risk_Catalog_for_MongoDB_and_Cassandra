@@ -239,9 +239,36 @@ def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
     cursor.close()
 
 
+INITIAL_REVISION = "0001"
+
+
+def alembic_config():
+    """Alembic settings that locate the migrations inside this package."""
+    from alembic.config import Config
+
+    config = Config()
+    config.set_main_option("script_location", "cve_risk_catalog:migrations")
+    return config
+
+
 def init_db(engine: Engine) -> None:
-    """Create missing tables, including ingestion tracking in existing catalogs."""
-    Base.metadata.create_all(engine)
+    """Upgrade the schema to the latest migration, creating it in an empty database.
+
+    A catalog created before migrations existed (by ``create_all``) has tables but
+    no ``alembic_version`` table. Its missing tables are added, it is marked as
+    the initial revision, and later migrations then apply normally.
+    """
+    from alembic import command
+    from sqlalchemy import inspect
+
+    config = alembic_config()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        tables = set(inspect(connection).get_table_names())
+        if tables and "alembic_version" not in tables:
+            Base.metadata.create_all(connection)
+            command.stamp(config, INITIAL_REVISION)
+        command.upgrade(config, "head")
 
 
 def seed_supported_versions(session: Session) -> None:

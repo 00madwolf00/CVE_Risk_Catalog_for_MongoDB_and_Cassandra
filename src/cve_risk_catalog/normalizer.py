@@ -25,6 +25,10 @@ class AmbiguousApplicabilityError(ValueError):
     """CPE evidence names the product but cannot confirm the exact version; flag for review."""
 
 
+class NotApplicableError(ValueError):
+    """A valid CVE whose CPE evidence does not affect the target version; nothing to review."""
+
+
 def normalize_cve_id(value: object) -> str:
     cve_id = str(value or "").upper().strip()
     if not _CVE_ID.fullmatch(cve_id):
@@ -288,7 +292,7 @@ def normalize_nvd_cve(record: dict[str, object], *, dbms: Dbms, version: str) ->
             raise AmbiguousApplicabilityError(
                 f"{cve_id} has only ambiguous CPE evidence for {dbms.value} {target_version}; flagged for review"
             )
-        raise ValueError(f"{cve_id} is not confirmed for {dbms.value} {target_version}")
+        raise NotApplicableError(f"{cve_id} is not confirmed for {dbms.value} {target_version}")
     canonical = select_canonical_cvss(record.get("metrics", {}) if isinstance(record.get("metrics"), dict) else {})
     raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return NormalizedCve(

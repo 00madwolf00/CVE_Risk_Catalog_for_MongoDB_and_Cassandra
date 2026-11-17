@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, selectinload
 from .config import SUPPORTED_VERSIONS
 from .db import IngestionDiagnostic, IngestionRun
 from .models import Dbms, NormalizedCve
-from .normalizer import AmbiguousApplicabilityError, normalize_cve_id, normalize_nvd_cve
+from .normalizer import AmbiguousApplicabilityError, NotApplicableError, normalize_cve_id, normalize_nvd_cve
 from .nvd_client import NVD_CVE_URL, NvdClient, NvdClientError
 from .repository import CatalogRepository, ImportResult, UnsupportedVersionError
 
@@ -28,6 +28,20 @@ class IngestionResult:
     flagged: int
     changes: ImportResult
     run_id: int
+    # Valid CVEs that do not affect the target version; counted, never sent for review.
+    not_applicable: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedIngestion:
+    """A recorded "running" ingestion whose work has not started yet.
+
+    The API returns ``run_id`` to the caller at once and calls ``run`` in the
+    background; ``run`` performs the import and records the outcome.
+    """
+
+    run_id: int
+    run: Callable[[], IngestionResult]
 
 
 class IngestionService:
@@ -38,8 +52,14 @@ class IngestionService:
         self._client = client if client is not None else NvdClient()
 
     def ingest_live(self, dbms: Dbms, version: str) -> IngestionResult:
-        self._validate_target(dbms, version)
-        return self._ingest(
+        return self.prepare_live(dbms, version).run()
+
+    def ingest_fixture(self, path: Path, dbms: Dbms, version: str) -> IngestionResult:
+        return self.prepare_fixture(path, dbms, version).run()
+
+    def prepare_live(self, dbms: Dbms, version: str) -> PreparedIngestion:
+        """Validate the target and record a running NVD API ingestion."""
+        return self._prepare(
             lambda: self._client.iter_pages(dbms, version),
             dbms=dbms,
             version=version,
@@ -47,9 +67,9 @@ class IngestionService:
             source_ref=NVD_CVE_URL,
         )
 
-    def ingest_fixture(self, path: Path, dbms: Dbms, version: str) -> IngestionResult:
-        self._validate_target(dbms, version)
-        return self._ingest(
+    def prepare_fixture(self, path: Path, dbms: Dbms, version: str) -> PreparedIngestion:
+        """Validate the target and record a running fixture ingestion."""
+        return self._prepare(
             lambda: self._fixture_pages(path),
             dbms=dbms,
             version=version,
@@ -73,7 +93,7 @@ class IngestionService:
         if version not in SUPPORTED_VERSIONS.get(dbms, ()):
             raise UnsupportedVersionError(f"Unsupported version: {dbms} {version}")
 
-    def _ingest(
+    def _prepare(
         self,
         read_pages: Callable[[], Iterable[object]],
         *,
@@ -81,7 +101,8 @@ class IngestionService:
         version: str,
         source_kind: str,
         source_ref: str,
-    ) -> IngestionResult:
+    ) -> PreparedIngestion:
+        self._validate_target(dbms, version)
         # Commit the running status before reading the source, so it is visible during retrieval.
         with Session(self._engine) as session, session.begin():
             run = IngestionRun(
@@ -94,10 +115,27 @@ class IngestionService:
             session.add(run)
             session.flush()
             run_id = run.id
+        return PreparedIngestion(
+            run_id=run_id,
+            run=lambda: self._ingest(
+                read_pages, run_id=run_id, source_kind=source_kind, source_ref=source_ref,
+                dbms=dbms, version=version,
+            ),
+        )
 
+    def _ingest(
+        self,
+        read_pages: Callable[[], Iterable[object]],
+        *,
+        run_id: int,
+        dbms: Dbms,
+        version: str,
+        source_kind: str,
+        source_ref: str,
+    ) -> IngestionResult:
         records: dict[str, NormalizedCve] = {}
         diagnostics: list[IngestionDiagnostic] = []
-        processed = duplicates = 0
+        processed = duplicates = not_applicable = 0
         nvd_timestamp = None
         failure_reason = "Unable to read or normalize the NVD payload"
         try:
@@ -122,6 +160,9 @@ class IngestionService:
                         continue
                     try:
                         normalized = normalize_nvd_cve(cve, dbms=dbms, version=version)
+                    except NotApplicableError:
+                        # Retrieval returns every CVE for the product; most affect other versions.
+                        not_applicable += 1
                     except AmbiguousApplicabilityError:
                         diagnostics.append(IngestionDiagnostic(
                             record_number=processed, cve_id=cve_id, status="flagged",
@@ -130,7 +171,7 @@ class IngestionService:
                     except (ValueError, TypeError, OverflowError):
                         diagnostics.append(IngestionDiagnostic(
                             record_number=processed, cve_id=cve_id, status="rejected",
-                            reason="Invalid CVE data or target version applicability could not be confirmed",
+                            reason="Invalid CVE data",
                         ))
                     else:
                         if cve_id in records:
@@ -156,7 +197,9 @@ class IngestionService:
                 # The repository counts unchanged CVE records separately from newly added links.
                 run.duplicate_count = duplicates + changes.unchanged
                 _finish_run(run, processed, diagnostics)
-                result = IngestionResult(len(records), run.rejected_count, run.flagged_count, changes, run_id)
+                result = IngestionResult(
+                    len(records), run.rejected_count, run.flagged_count, changes, run_id, not_applicable
+                )
         except Exception as error:
             try:
                 # Record the failure after rollback using a fixed message that omits raw provider details.
